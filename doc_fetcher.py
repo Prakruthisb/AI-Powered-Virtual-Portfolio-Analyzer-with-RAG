@@ -77,10 +77,27 @@ def _is_pdf(path: Path) -> bool:
 def _default_client():
     try:
         from nse import NSE
+        from nse.transport import Transport
     except ImportError:
-        raise FetchError("The 'nse' package isn't installed (pip install nse).")
+        raise FetchError('The \'nse\' package isn\'t installed (pip install "nse[http2]").')
+
+    # NSE can reject the library's old browser User-Agent with 403.
+    if not getattr(Transport, "_ua_patched", False):
+        original_init = Transport.__init__
+
+        def patched_init(self, *args, **kwargs):
+            kwargs["headers"] = {
+                **kwargs["headers"],
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:161.0) "
+                              "Gecko/20100101 Firefox/161.0",
+            }
+            original_init(self, *args, **kwargs)
+
+        Transport.__init__ = patched_init
+        Transport._ua_patched = True
+
     NSE_CACHE.mkdir(exist_ok=True)
-    return NSE(download_folder=NSE_CACHE)
+    return NSE(download_folder=NSE_CACHE, use_http2=True)
 
 
 def fetch_documents(ticker: str, max_reports: int = None, client_factory=None) -> dict:
@@ -122,7 +139,9 @@ def fetch_documents(ticker: str, max_reports: int = None, client_factory=None) -
     except FetchError:
         raise
     except Exception as e:  # network down, NSE blocked us, endpoint changed...
-        raise FetchError(f"Couldn't reach NSE ({type(e).__name__}). Try again later, or add PDFs manually.")
+        code = getattr(getattr(e, "response", None), "status_code", "")
+        raise FetchError(f"Couldn't reach NSE ({type(e).__name__} {code}). "
+                        "Try again later, or add PDFs manually.")
 
     if not result["downloaded"] and not result["existing"]:
         raise FetchError("All annual-report downloads failed: " + "; ".join(result["failed"][:2]))

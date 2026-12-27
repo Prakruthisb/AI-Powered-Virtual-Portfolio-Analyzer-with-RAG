@@ -32,10 +32,18 @@ def ensure_active_portfolio(user, cookies) -> tuple:
         selected_name = st.selectbox("Portfolio", options=list(options.keys()), index=list(options.keys()).index(default_name))
 
         with st.expander("+ New portfolio"):
-            new_name = st.text_input("Name", key="new_portfolio_name")
-            if st.button("Create") and new_name.strip():
-                repository.create_portfolio(user.id, new_name)
-                st.rerun()
+            with st.form("new_portfolio_form", clear_on_submit=True):
+                new_name = st.text_input("Name")
+                if st.form_submit_button("Create"):
+                    name = new_name.strip()
+                    if not name:
+                        st.error("Enter a name.")
+                    elif name in options:
+                        st.error("That name already exists.")
+                    else:
+                        new_id = repository.create_portfolio(user.id, name)
+                        st.session_state["active_portfolio_id"] = new_id
+                        st.rerun()
 
         if st.button("Log out"):
             import auth
